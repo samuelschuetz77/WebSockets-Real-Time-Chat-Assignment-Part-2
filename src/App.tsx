@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import './App.css';
 
 function App() {
-  const [messages, setMessages] = useState<string[]>([]);
+  type ChatMessage = { username:string; text: string; timestamp: number};
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [username, setUsername] = useState('');
   const [input, setInput] = useState('');
   const [connected, setConnected] = useState(false);
+  const [error, setError] = useState('');
   const socketRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -17,9 +21,14 @@ function App() {
     };
 
     socket.onmessage = (event) => {
-      setMessages((previous) => [...previous, String(event.data)]);
-    };
+      try {
+        const msg: ChatMessage = JSON.parse(event.data);
+        setMessages((previous) => [...previous, msg]);
+      } catch {
 
+      }
+    };
+    
     socket.onclose = () => {
       console.log('Disconnected from server.');
       setConnected(false);
@@ -34,24 +43,57 @@ function App() {
   }, []);
 
   function sendMessage() {
-    if (!input.trim()) return;
     const socket = socketRef.current;
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.send(input);
-      setInput('');
+
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      setError('Not connected to the server. Message not sent.');
+      return;
     }
+    if (!input.trim()) {
+      setError("Message can't be empty.");
+      return;
+    }
+
+    socket.send(JSON.stringify({
+      username: username.trim() || 'Anonymous',
+      text: input,
+      timestamp: Date.now(),
+    }));
+    setInput('');
+    setError('');
   }
 
   return (
     <div className="chat-container">
       <h1>WebSocket Chat</h1>
-      <p>Status: <strong className={connected ? 'connected' : 'disconnected'}>
-        {connected ? 'Connected' : 'Disconnected'}
-      </strong></p>
+
+      <div className="status-bar">
+        <p>Status: <strong className={connected ? 'connected' : 'disconnected'}>
+          {connected ? 'Connected' : 'Disconnected'}
+        </strong></p>
+        <p>Messages Received: {messages.length}</p>
+      </div>
+
+      <div className="username-row">
+        <label htmlFor="username">Username:</label>
+        <input
+          id="username"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+          placeholder="Your username"
+        />
+      </div>
+
       <div className="messages">
         {messages.length === 0 && <p className="empty">No messages yet. Open a second tab and say hello!</p>}
-        {messages.map((message, index) => <p className="message" key={index}>{message}</p>)}
+        {messages.map((message, index) => (
+          <p className="message" key={index}>
+            <span className="time">[{new Date(message.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}]</span>{' '}
+            <strong>{message.username}:</strong> {message.text}
+          </p>
+        ))}
       </div>
+
       <div className="message-input">
         <input
           value={input}
@@ -59,8 +101,10 @@ function App() {
           placeholder="Type a message..."
           onKeyDown={(event) => { if (event.key === 'Enter') sendMessage(); }}
         />
-        <button onClick={sendMessage} disabled={!connected}>Send</button>
+        <button onClick={sendMessage}>Send</button>
       </div>
+
+      {error && <p className="error">{error}</p>}
     </div>
   );
 }
